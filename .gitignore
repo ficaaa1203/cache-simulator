@@ -1,0 +1,7 @@
+# Build output
+cache_sim
+*.o
+
+# macOS / editor junk
+.DS_Store
+.vscode/

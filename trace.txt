@@ -1,0 +1,67 @@
+# Trace file for cache simulator
+# Format: <R|W> <hex word address>
+# Address layout (21 bits): | TAG(10) | INDEX(8) | OFFSET(3) |
+#
+# This trace exercises every important cache behavior:
+# hits, misses, LRU eviction, dirty writebacks, write-allocate.
+
+# ---------- Phase 1: cold misses (fill set 0) ----------
+# All four addresses below map to set 0 (index=0, offset=0)
+# but have different tags, so they fill the 4 ways.
+R 0x000000     # tag=0,  index=0  -> MISS (way 0 filled)
+R 0x000800     # tag=1,  index=0  -> MISS (way 1 filled)
+R 0x001000     # tag=2,  index=0  -> MISS (way 2 filled)
+R 0x001800     # tag=3,  index=0  -> MISS (way 3 filled)
+
+# ---------- Phase 2: hits on cached blocks ----------
+R 0x000001     # same block as 0x000000 (different offset) -> HIT
+R 0x000007     # same block -> HIT
+R 0x000801     # same as way 1 block -> HIT
+R 0x001005     # same as way 2 block -> HIT
+
+# ---------- Phase 3: LRU eviction ----------
+# Set 0 is full. Way 0 (tag=0) is now the oldest (we touched it earlier
+# but ways 1, 2, 3 were touched more recently above).
+# Wait — actually 0x000007 was the most recent touch of way 0, so let's
+# touch the others again to clearly make way 0 the LRU victim:
+R 0x000801     # touch way 1 again
+R 0x001001     # touch way 2 again
+R 0x001801     # touch way 3 again
+# Now way 0 (tag=0) is definitely the LRU. Bring in a new tag=4 block:
+R 0x002000     # tag=4, index=0 -> MISS, evicts way 0 (clean, no writeback)
+
+# ---------- Phase 4: dirty writeback ----------
+W 0x002001     # WRITE to the just-loaded block -> HIT, marks it dirty
+W 0x002002     # HIT, still dirty
+# Now force eviction of that dirty block:
+R 0x002800     # tag=5, index=0 -> MISS, evicts way 1 (clean) so far
+R 0x003000     # tag=6, index=0 -> MISS, evicts another
+R 0x003800     # tag=7, index=0 -> MISS
+R 0x004000     # tag=8, index=0 -> MISS, this should finally evict the
+                # dirty tag=4 block -> WRITEBACK +1
+
+# ---------- Phase 5: different set, write-allocate ----------
+# index=1 is an empty set. Write to it -> write miss + allocate.
+W 0x000008     # tag=0, index=1 -> MISS (write-allocate), now dirty
+R 0x000009     # same block -> HIT
+W 0x00000A     # same block -> HIT, still dirty
+
+# ---------- Phase 6: sequential scan (stride access) ----------
+# Walking through consecutive blocks — first word of each is a miss,
+# remaining 7 words are hits. 8 blocks = 8 misses + 56 hits.
+R 0x010000
+R 0x010001
+R 0x010002
+R 0x010003
+R 0x010004
+R 0x010005
+R 0x010006
+R 0x010007
+R 0x010008     # next block -> MISS
+R 0x010009
+R 0x01000A
+R 0x01000B
+R 0x01000C
+R 0x01000D
+R 0x01000E
+R 0x01000F
